@@ -14,3 +14,25 @@
      '0000-00-00 00:00:00'. The default sql_mode of MySQL 8 contains
      NO_ZERO_DATE, so in strict mode that is error 1067. Fix: a valid date,
      or make the columns NULL.
+- Endless loop in WebGUI::Session::ErrorHandler::fatal
+  (lib/WebGUI/Session/ErrorHandler.pm): when the settings table is missing
+  (e.g. after `wgd db --drop`, before `--load`), one request keeps an Apache
+  worker at 100% CPU forever. fatal() calls http->sendHeader, which needs
+  session->var and session->setting, which run `select * from settings`;
+  that fails and calls fatal() again. Apache's Timeout does not stop Perl
+  code in a mod_perl worker. Fix: a re-entry guard in fatal(), e.g. a flag
+  on $self set on entry; when it is already set, only log the message,
+  print a minimal 500 (as the `! defined $self->session->db(1)` branch
+  does) and return/exit. Until then: kill the worker and keep requests away
+  from a site while its database is dropped.
+- WebGUI::Asset::MatrixListing (lib/WebGUI/Asset/MatrixListing.pm, lines
+  411, 433 and 601) reads the client IP address with
+  $session->env->get("HTTP_X_FORWARDED_FOR") instead of the API,
+  $session->env->getIp. Behind mod_remoteip this is empty: mod_remoteip
+  removes X-Forwarded-For once it has used it, and sets REMOTE_ADDR to the
+  client IP address. Without a proxy the header is missing too. Fix: use
+  getIp.
+- Orphaned storage in uploads: `wgd reset --purge` only deletes the storage
+  of the revisions it purges. Storage directories that no asset revision
+  refers to (e.g. storageId in FileAsset, Article, Post, Story) stay behind.
+  Later: find and remove them.
